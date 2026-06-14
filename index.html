@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UX/UI Challenge Cards - Shuffle & Pick</title>
+    <!-- Tailwind CSS for modern responsive styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Outfit for premium modern typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        outfit: ['Outfit', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Premium custom scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #090d16;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 99px;
+            border: 2px solid #090d16;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #334155;
+        }
+
+        /* 3D Playing Card Flip Mechanics (Rotating Strictly In Place) */
+        .card-container {
+            perspective: 1200px;
+            aspect-ratio: 2 / 3; /* Standard Portrait Playing Card Ratio */
+            transition: z-index 0.1s; 
+            transform-style: preserve-3d;
+            height: 100%;
+            width: auto;
+            max-height: 150px; /* Mobile Default */
+            margin: auto;
+        }
+        
+        /* Force container to NEVER shift vertically unless active shuffling is underway */
+        body:not(.is-shuffling) .card-container {
+            transform: none !important;
+        }
+
+        /* Responsive max-height mapping on desktop heights to completely prevent vertical scrolling */
+        @media (min-width: 1024px) {
+            .card-container {
+                max-height: calc((100vh - 290px) / 2) !important;
+            }
+        }
+
+        /* Absolutely disable any hover scale or lift effect on container */
+        .card-container:hover {
+            transform: none !important;
+        }
+
+        .card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            text-align: center;
+            /* STRICTLY rotate on Y-axis in its own spot */
+            transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+            transform-style: preserve-3d;
+        }
+
+        /* Flipping state classes */
+        .card-container.flipped .card-inner {
+            transform: rotateY(180deg);
+        }
+
+        /* CRITICAL BUGFIX: top:0 and left:0 strictly eliminate text-baseline drift */
+        .card-front, .card-back {
+            position: absolute !important;
+            top: 0 !important;
+            left: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+            border-radius: 1.25rem;
+        }
+
+        /* Card Back: Mysterious & Identical for Fair Random Choosing */
+        .card-back {
+            background: radial-gradient(circle at center, #231f70 0%, #0d0a2d 100%);
+            border: 2.5px solid #4f46e5;
+            box-shadow: 0 15px 35px -5px rgba(0, 0, 0, 0.6), 0 10px 15px -6px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Card back glowing design */
+        .card-pattern {
+            background-image: radial-gradient(rgba(99, 102, 241, 0.25) 1.5px, transparent 0);
+            background-size: 16px 16px;
+        }
+
+        /* Card Front: Beautiful Glassmorphic UI Card details */
+        .card-front {
+            transform: rotateY(180deg);
+            background: #0f172a;
+            border: 2px solid rgba(99, 102, 241, 0.4);
+            box-shadow: 0 20px 30px -10px rgba(0, 0, 0, 0.7);
+        }
+
+        /* Interactive pulse for picked card */
+        .reveal-glow {
+            border-color: #818cf8 !important;
+            box-shadow: 0 0 40px 6px rgba(99, 102, 241, 0.55);
+        }
+
+        /* Deactivate pointer states during shuffling */
+        .shuffling .card-container {
+            pointer-events: none !important;
+        }
+    </style>
+</head>
+<body class="bg-[#05070f] text-slate-100 font-sans min-h-screen lg:h-screen lg:overflow-hidden flex flex-col selection:bg-indigo-500 selection:text-white overflow-x-hidden">
+
+    <!-- Glowing Background Ambient Spheres -->
+    <div class="absolute top-0 left-1/4 w-[600px] h-[600px] bg-indigo-900/10 rounded-full blur-[140px] pointer-events-none"></div>
+    <div class="absolute bottom-0 right-1/4 w-[500px] h-[500px] bg-violet-950/15 rounded-full blur-[160px] pointer-events-none"></div>
+
+    <!-- Application Top Navigation Bar -->
+    <header class="w-full border-b border-slate-900 bg-[#05070f]/80 backdrop-blur-md px-6 py-4 flex items-center justify-between z-20 shrink-0">
+        <div class="flex items-center gap-3">
+            <div class="p-2 bg-gradient-to-br from-indigo-500 to-violet-600 rounded-xl shadow-lg shadow-indigo-500/25">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 12c0-1.232-.046-2.453-.138-3.662a4.006 4.006 0 00-3.7-3.7 48.656 48.656 0 00-7.324 0 4.006 4.006 0 00-3.7 3.7c-.017.22-.032.441-.046.662M19.5 12l3-3m-3 3l-3-3M3 12a12.015 12.015 0 0111.458-9.453M3 12c0 1.232.046 2.453.138 3.662a4.006 4.006 0 003.7 3.7 48.656 48.656 0 007.324 0 4.006 4.006 0 003.7-3.7c.017-.22.032-.441.046-.662M3 12l-3 3m3-3l3 3M21 12a12.015 12.015 0 01-11.458 9.453" />
+                </svg>
+            </div>
+            <div>
+                <h1 class="font-outfit text-xl font-bold tracking-tight bg-gradient-to-r from-white via-slate-200 to-indigo-300 bg-clip-text text-transparent">UX Challenge Cards</h1>
+                <p class="text-[11px] text-indigo-400 font-medium uppercase tracking-wider">Realistic Physical Shuffle Deck</p>
+            </div>
+        </div>
+
+        <div class="hidden md:flex items-center gap-4 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <span>Deck: 10 Professional UX Cards</span>
+            <span class="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></span>
+        </div>
+    </header>
+
+    <!-- MAIN WORKSPACE: Centered Two-Column Layout on Desktop, Column on Mobile -->
+    <div class="flex-grow w-full max-w-7xl mx-auto px-4 py-4 lg:py-6 flex flex-col lg:flex-row gap-6 relative z-10 overflow-hidden lg:h-[calc(100vh-72px)]">
+        
+        <!-- LEFT WORKSPACE: Card Shuffling Arena -->
+        <div class="flex-grow flex flex-col gap-4 lg:w-[60%] overflow-hidden h-full justify-between">
+            
+            <!-- App Status Hub with layout height safety limits to prevent push -->
+            <div class="bg-slate-900/40 border border-slate-900 p-4 rounded-2xl shrink-0">
+                <h2 id="game-status" class="font-outfit text-lg lg:text-xl font-bold tracking-tight bg-gradient-to-r from-indigo-200 via-white to-violet-200 bg-clip-text text-transparent truncate">
+                    Tap "SHUFFLE" to scramble and randomise!
+                </h2>
+                <p id="game-subtitle" class="text-xs text-slate-400 mt-1">
+                    All card backs are identical. Click any mysterious card to flip it and view detailed metrics instantly on the side panel!
+                </p>
+            </div>
+
+            <!-- THE PLAYING CARDS GRID (Sized precisely to 5 columns by 2 rows to fit screen height) -->
+            <div class="w-full flex-grow flex items-center justify-center overflow-hidden bg-[#070b13]/50 border border-slate-900/60 rounded-3xl p-4 lg:p-6">
+                <div id="cards-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 gap-4 w-full justify-center items-center">
+                    <!-- Spawns dynamically via JS -->
+                </div>
+            </div>
+
+            <!-- CORE ACTIONS BAR -->
+            <div class="w-full flex flex-col sm:flex-row items-center justify-between gap-4 bg-[#070b13]/40 border border-slate-900/50 p-4 rounded-2xl shrink-0">
+                <!-- Shuffler Button Core -->
+                <button onclick="triggerShuffle()" id="shuffle-button" class="w-full sm:w-auto relative group px-12 py-4 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 font-outfit text-md font-extrabold uppercase tracking-widest text-white rounded-xl shadow-lg shadow-indigo-600/20 active:scale-95 transition-all duration-300 flex items-center justify-center gap-3 border border-indigo-400/20">
+                    <div class="absolute -inset-0.5 bg-gradient-to-r from-indigo-500 to-violet-500 rounded-xl blur opacity-35 group-hover:opacity-75 transition duration-300"></div>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 relative z-10" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 8H18.5" />
+                    </svg>
+                    <span class="relative z-10">SHUFFLE</span>
+                </button>
+
+                <!-- Sound toggle option -->
+                <div class="flex items-center gap-2 px-3 py-1.5 bg-slate-950/60 rounded-xl border border-slate-800/80 text-[11px] text-slate-400">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                    </svg>
+                    <span>Sound Effects Synth</span>
+                    <input type="checkbox" id="sound-toggle" checked class="w-3.5 h-3.5 accent-indigo-500 ml-1 cursor-pointer">
+                </div>
+            </div>
+
+        </div>
+
+        <!-- RIGHT WORKSPACE: Details Inspector Board (Always visible on side/outside of cards) -->
+        <aside class="w-full lg:w-[40%] lg:max-w-[440px] shrink-0 flex flex-col h-full overflow-hidden">
+            <div class="bg-slate-900/60 border border-slate-800 rounded-3xl p-6 h-full flex flex-col justify-between backdrop-blur-md relative overflow-hidden">
+                
+                <!-- Glowing Top Accent -->
+                <div class="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-indigo-500 via-violet-500 to-pink-500"></div>
+
+                <!-- Active Details Dynamic Content Area -->
+                <div id="inspector-content" class="flex flex-col h-full justify-between overflow-hidden">
+                    
+                    <!-- PLACEHOLDER STATE (Visible when no card is selected) -->
+                    <div id="inspector-placeholder" class="flex-grow flex flex-col items-center justify-center text-center p-6 space-y-4 my-auto">
+                        <div class="w-16 h-16 rounded-full bg-slate-950/80 border border-indigo-500/20 flex items-center justify-center shadow-lg shadow-indigo-500/5">
+                            <span class="text-3xl animate-bounce" style="animation-duration: 2.5s;">🔮</span>
+                        </div>
+                        <div>
+                            <h3 class="font-outfit text-lg font-bold text-slate-200">No Card Selected</h3>
+                            <p class="text-xs text-slate-400 mt-1 max-w-[240px] mx-auto leading-relaxed">
+                                Pick or flip a mysterious challenge card on the left grid to inspect its design constraints here.
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- REAL DETAIL VALUES (Initially Hidden - Now configured for full vertical screen usage) -->
+                    <div id="inspector-details" class="hidden flex-grow flex flex-col justify-between h-full overflow-hidden">
+                        
+                        <!-- Header with dynamic platform identity -->
+                        <div class="flex items-start justify-between shrink-0 mb-4">
+                            <div>
+                                <span id="val-card-id" class="text-[10px] font-bold text-indigo-400 uppercase tracking-widest bg-indigo-950/80 border border-indigo-900/60 px-3 py-1 rounded-full">Challenge Card 01</span>
+                                <h3 id="val-platform" class="font-outfit text-2xl lg:text-3xl font-extrabold text-white mt-2.5">Netflix</h3>
+                                <p class="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
+                                    <span class="text-slate-500 font-semibold uppercase">Target User:</span> 
+                                    <span id="val-target" class="font-bold text-slate-200">Students</span>
+                                </p>
+                            </div>
+                            <span id="val-emoji" class="text-4xl filter drop-shadow-md p-1.5 bg-slate-950/80 border border-slate-800/80 rounded-2xl">🍿</span>
+                        </div>
+
+                        <!-- Scrollable Core Sections (REMOVED max-height constraint for full space utilization) -->
+                        <div class="space-y-4 flex-grow overflow-y-auto pr-1">
+                            
+                            <!-- Scenario -->
+                            <div class="bg-[#05070f]/80 border border-slate-800/80 rounded-xl p-3.5">
+                                <h4 class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                                    <span class="text-indigo-400">📢</span> Scenario Context
+                                </h4>
+                                <p id="val-scenario" class="text-xs text-slate-300 leading-relaxed"></p>
+                            </div>
+
+                            <!-- Challenge statement -->
+                            <div class="bg-indigo-600/10 border border-indigo-500/20 rounded-xl p-3.5">
+                                <h4 class="text-[10px] font-bold text-indigo-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                                    <span class="text-indigo-400">🎯</span> Redesign Challenge
+                                </h4>
+                                <p id="val-challenge" class="text-xs font-bold text-white leading-relaxed"></p>
+                            </div>
+
+                            <!-- Considerations -->
+                            <div>
+                                <h4 class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                                    <span class="text-indigo-400">💡</span> Aspects to Consider
+                                </h4>
+                                <div id="val-considerations" class="grid grid-cols-1 gap-1.5">
+                                    <!-- Populated dynamically -->
+                                </div>
+                            </div>
+
+                            <!-- Deliverables Expected -->
+                            <div class="border-t border-slate-800/60 pt-3">
+                                <h4 class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
+                                    <span class="text-indigo-400">📦</span> Deliverables Expected
+                                </h4>
+                                <p id="val-deliverables" class="text-xs text-slate-300 leading-relaxed"></p>
+                            </div>
+
+                        </div>
+
+                        <!-- Actions bar inside sidebar panel -->
+                        <div class="pt-3 mt-4 border-t border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                            <button onclick="copyChallengeToClipboard()" class="text-[11px] bg-[#05070f] hover:bg-slate-950 text-slate-300 hover:text-white px-3 py-2.5 rounded-xl transition-all duration-200 border border-slate-800 flex items-center gap-1.5 font-medium shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                                </svg>
+                                Copy Details
+                            </button>
+                            <span class="text-[10px] text-slate-500 font-bold italic">Challenge Ready</span>
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+        </aside>
+
+    </div>
+
+    <!-- Toast Notification box safely aligned bottom-right -->
+    <div id="custom-toast" class="fixed bottom-6 right-6 px-4 py-3 rounded-xl bg-slate-900 border border-indigo-500/40 text-indigo-200 text-xs font-semibold shadow-2xl flex items-center gap-2.5 transition-all duration-300 transform translate-y-12 opacity-0 pointer-events-none z-50">
+        <span id="toast-icon">✨</span>
+        <span id="toast-message">Notification here</span>
+    </div>
+
+    <!-- AUDIO GENERATION (Self-contained Web Audio API Synth) -->
+    <script>
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(type) {
+            const isSoundEnabled = document.getElementById('sound-toggle').checked;
+            if (!isSoundEnabled) return;
+            
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            const now = audioCtx.currentTime;
+
+            if (type === 'flip') {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(145, now);
+                osc.frequency.exponentialRampToValueAtTime(50, now + 0.12);
+                
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.005, now + 0.12);
+                
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                osc.start(now);
+                osc.stop(now + 0.12);
+            } 
+            else if (type === 'shuffle') {
+                const bufferSize = audioCtx.sampleRate * 0.08;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                
+                const noiseNode = audioCtx.createBufferSource();
+                noiseNode.buffer = buffer;
+                
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(350, now);
+                filter.frequency.exponentialRampToValueAtTime(160, now + 0.08);
+                
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.005, now + 0.08);
+                
+                noiseNode.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                noiseNode.start(now);
+                noiseNode.stop(now + 0.08);
+            }
+            else if (type === 'reveal') {
+                const osc1 = audioCtx.createOscillator();
+                const osc2 = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                
+                osc1.type = 'sine';
+                osc2.type = 'triangle';
+                
+                osc1.frequency.setValueAtTime(329.63, now); // E4
+                osc1.frequency.setValueAtTime(440, now + 0.08); // A4
+                osc1.frequency.setValueAtTime(554.37, now + 0.16); // C#5
+                
+                osc2.frequency.setValueAtTime(110, now);
+                osc2.frequency.exponentialRampToValueAtTime(220, now + 0.25);
+                
+                gain.gain.setValueAtTime(0.08, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                
+                osc1.connect(gain);
+                osc2.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                osc1.start(now);
+                osc2.start(now);
+                osc1.stop(now + 0.35);
+                osc2.stop(now + 0.35);
+            }
+        }
+    </script>
+
+    <!-- UX CHALLENGE SYSTEM LOGIC -->
+    <script>
+        // Official Document Dataset from Challenge Cardsdocx (1).pdf
+        const CHALLENGE_CARDS_DATA = [
+            {
+                id: "CC01",
+                platform: "Netflix",
+                targetUser: "Students",
+                scenario: "Students often spend excessive time browsing for content and struggle to balance entertainment with academics.",
+                challenge: "Redesign Netflix to create a more student-friendly experience.",
+                considerations: [
+                    "Time management features",
+                    "Personalized recommendations",
+                    "Study-break suggestions",
+                    "Data-saving options",
+                    "Productivity-focused viewing"
+                ],
+                deliverables: "Show how your redesign improves the student experience while maintaining Netflix's core functionality."
+            },
+            {
+                id: "CC02",
+                platform: "Instagram",
+                targetUser: "Senior Citizens",
+                scenario: "Many senior citizens find Instagram difficult to navigate due to complex features, small icons, and rapidly changing content.",
+                challenge: "Redesign Instagram to make it more accessible and comfortable for elderly users.",
+                considerations: [
+                    "Larger interface elements",
+                    "Simplified navigation",
+                    "Improved readability",
+                    "Safety and privacy controls",
+                    "Family-focused interactions"
+                ],
+                deliverables: "Demonstrate how your redesign makes Instagram easier and safer for seniors."
+            },
+            {
+                id: "CC03",
+                platform: "YouTube",
+                targetUser: "School Students",
+                scenario: "Students frequently get distracted by entertainment content while using YouTube for educational purposes.",
+                challenge: "Redesign YouTube to support focused learning.",
+                considerations: [
+                    "Learning mode",
+                    "Educational recommendations",
+                    "Progress tracking",
+                    "Reduced distractions",
+                    "Study playlists"
+                ],
+                deliverables: "Create a learning-focused YouTube experience."
+            },
+            {
+                id: "CC04",
+                platform: "WhatsApp",
+                targetUser: "Teachers",
+                scenario: "Teachers often manage multiple student groups, assignments, and announcements through WhatsApp.",
+                challenge: "Redesign WhatsApp to better support educational communication.",
+                considerations: [
+                    "Assignment management",
+                    "File organization",
+                    "Class announcements",
+                    "Student engagement",
+                    "Communication efficiency"
+                ],
+                deliverables: "Present a teacher-friendly WhatsApp experience."
+            },
+            {
+                id: "CC05",
+                platform: "BookMyShow",
+                targetUser: "Families",
+                scenario: "Families often face challenges while booking tickets for multiple members with different preferences.",
+                challenge: "Redesign BookMyShow for family outings and group bookings.",
+                considerations: [
+                    "Family profiles",
+                    "Child-friendly content filters",
+                    "Group seat selection",
+                    "Family recommendations",
+                    "Easy booking process"
+                ],
+                deliverables: "Design a smoother booking experience for families."
+            },
+            {
+                id: "CC06",
+                platform: "Swiggy",
+                targetUser: "Senior Citizens",
+                scenario: "Many elderly users find food delivery apps difficult to use because of small text, multiple steps, and overwhelming choices.",
+                challenge: "Redesign Swiggy to improve accessibility and usability.",
+                considerations: [
+                    "Larger text and buttons",
+                    "Simplified ordering",
+                    "Voice-assisted interactions",
+                    "Favorite meals",
+                    "Emergency assistance options"
+                ],
+                deliverables: "Show how ordering food becomes easier for senior citizens."
+            },
+            {
+                id: "CC07",
+                platform: "Discord",
+                targetUser: "College Clubs & Communities",
+                scenario: "Student clubs often struggle to organize discussions, events, announcements, and member participation.",
+                challenge: "Redesign Discord to better support college clubs and student communities.",
+                considerations: [
+                    "Event management",
+                    "Task assignment",
+                    "Member onboarding",
+                    "Club announcements",
+                    "Activity tracking"
+                ],
+                deliverables: "Create a community-focused Discord experience."
+            },
+            {
+                id: "CC08",
+                platform: "LinkedIn",
+                targetUser: "Fresh Graduates",
+                scenario: "Fresh graduates often find it difficult to build professional networks and discover relevant career opportunities.",
+                challenge: "Redesign LinkedIn for users entering the workforce.",
+                considerations: [
+                    "Career guidance",
+                    "Skill development",
+                    "Portfolio showcase",
+                    "Job recommendations",
+                    "Networking opportunities"
+                ],
+                deliverables: "Demonstrate how your redesign supports career growth."
+            },
+            {
+                id: "CC09",
+                platform: "Uber",
+                targetUser: "Women Traveling Alone",
+                scenario: "Safety and trust are major concerns for women using ride-hailing services.",
+                challenge: "Redesign Uber to improve safety and confidence during travel.",
+                considerations: [
+                    "Emergency assistance",
+                    "Live safety monitoring",
+                    "Ride verification",
+                    "Trusted contacts",
+                    "Safety-focused interface design"
+                ],
+                deliverables: "Present a safer and more reassuring ride-booking experience."
+            },
+            {
+                id: "CC10",
+                platform: "Spotify",
+                targetUser: "Visually Impaired Users",
+                scenario: "Music applications can be challenging for visually impaired users when navigation relies heavily on visual elements.",
+                challenge: "Redesign Spotify to improve accessibility and ease of use.",
+                considerations: [
+                    "Voice navigation",
+                    "Audio feedback",
+                    "Accessibility shortcuts",
+                    "Simplified controls",
+                    "Personalized accessibility settings"
+                ],
+                deliverables: "Show how your redesign enables a more inclusive listening experience."
+            }
+        ];
+
+        // Setup current deck state
+        let deck = [];
+        let isShuffling = false;
+        let selectedChallengeIndex = null;
+
+        window.onload = function() {
+            resetAndLoadDeck();
+        }
+
+        // Initialize deck list
+        function resetAndLoadDeck() {
+            deck = CHALLENGE_CARDS_DATA.map(card => ({ ...card, revealed: false }));
+            renderGrid();
+        }
+
+        // Display notifications
+        function showToast(message, icon = "✨") {
+            const toast = document.getElementById('custom-toast');
+            const msgEl = document.getElementById('toast-message');
+            const iconEl = document.getElementById('toast-icon');
+            
+            iconEl.innerText = icon;
+            msgEl.innerText = message;
+            
+            toast.classList.remove('translate-y-12', 'opacity-0', 'pointer-events-none');
+            toast.classList.add('translate-y-0', 'opacity-100');
+            
+            setTimeout(() => {
+                toast.classList.add('translate-y-12', 'opacity-0', 'pointer-events-none');
+                toast.classList.remove('translate-y-0', 'opacity-100');
+            }, 3000);
+        }
+
+        // Return emoji icon representing targeted platform
+        function getPlatformEmoji(platform) {
+            const maps = {
+                Netflix: "🍿",
+                Instagram: "📸",
+                YouTube: "📺",
+                WhatsApp: "💬",
+                BookMyShow: "🎟️",
+                Swiggy: "🛵",
+                Discord: "👾",
+                LinkedIn: "💼",
+                Uber: "🚗",
+                Spotify: "🎵"
+            };
+            return maps[platform] || "📱";
+        }
+
+        // Render card elements
+        function renderGrid() {
+            const grid = document.getElementById('cards-grid');
+            grid.innerHTML = '';
+
+            deck.forEach((card, index) => {
+                const container = document.createElement('div');
+                container.className = "card-container w-full cursor-pointer select-none group";
+                container.id = `card-${index}`;
+                
+                if (card.revealed) {
+                    container.classList.add('flipped');
+                }
+
+                container.onclick = () => selectCard(index);
+
+                // CRITICAL LAYOUT FIX: Both fronts and backs have absolute positioning enforced 
+                // and we completely removed the "relative" class to prevent browser offset jumps!
+                container.innerHTML = `
+                    <div class="card-inner w-full h-full">
+                        
+                        <!-- FRONT SIDE (REVEALED DETAILED SPECIFICATIONS) -->
+                        <div class="card-front flex flex-col justify-between items-center p-4 overflow-hidden ${card.revealed ? 'reveal-glow' : ''}">
+                            <div class="absolute inset-0 bg-gradient-to-br from-indigo-500/10 via-transparent to-slate-900 pointer-events-none"></div>
+                            
+                            <!-- Header Info -->
+                            <div class="w-full flex justify-between items-center text-[10px] text-slate-500 font-bold uppercase tracking-wider relative z-10">
+                                <span class="bg-indigo-950/80 text-indigo-300 px-2.5 py-0.5 rounded border border-indigo-900/40">${card.id}</span>
+                                <span class="text-indigo-400">PICKED</span>
+                            </div>
+
+                            <!-- Platform visual indicator -->
+                            <div class="flex flex-col items-center justify-center my-auto relative z-10 px-1 w-full text-center gap-2">
+                                <span class="text-3xl filter drop-shadow-md">${getPlatformEmoji(card.platform)}</span>
+                                <div>
+                                    <h4 class="font-outfit font-black text-sm text-white tracking-tight">
+                                        ${card.platform}
+                                    </h4>
+                                    <p class="text-[10px] text-indigo-300 font-semibold mt-0.5">
+                                        For: ${card.targetUser}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- View Details CTA Action Trigger -->
+                            <div class="w-full relative z-10">
+                                <button class="w-full py-1.5 bg-slate-900 hover:bg-slate-850 text-slate-300 hover:text-white border border-slate-800 rounded-lg text-[9px] font-bold uppercase tracking-widest transition-all duration-200">
+                                    Show Details
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- BACK SIDE (HIDDEN SECRET CARD DESIGN - IDENTICAL BACKS) -->
+                        <div class="card-back card-pattern rounded-2xl flex flex-col items-center justify-between p-4 overflow-hidden">
+                            <!-- Outer/inner borders for card feel -->
+                            <div class="absolute inset-2 border border-indigo-500/15 rounded-xl pointer-events-none"></div>
+                            
+                            <!-- Crown seal -->
+                            <div class="w-full flex justify-center opacity-30 mt-1">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138z" />
+                                </svg>
+                            </div>
+
+                            <!-- Central Mystery Rune question mark -->
+                            <div class="relative flex items-center justify-center">
+                                <div class="absolute w-10 h-10 bg-indigo-600/10 rounded-full blur-md group-hover:bg-indigo-500/25 transition-all duration-300"></div>
+                                <span class="font-outfit font-black text-xl text-indigo-400/80 group-hover:text-indigo-300 group-hover:scale-110 transition-all duration-300 relative z-10 tracking-widest">
+                                    🔮
+                                </span>
+                            </div>
+
+                            <!-- Mysterious code tag -->
+                            <div class="text-[9px] text-indigo-400/50 font-bold tracking-widest uppercase relative z-10">
+                                PICK ME
+                            </div>
+                        </div>
+
+                    </div>
+                `;
+                grid.appendChild(container);
+            });
+        }
+
+        // Tap or select a card
+        function selectCard(index) {
+            if (isShuffling) return;
+
+            // ONLY ONE CARD OPEN AT A TIME POLICY:
+            // Flip any other revealed card back down before handling the current pick.
+            deck.forEach((card, idx) => {
+                if (idx !== index && card.revealed) {
+                    card.revealed = false;
+                    const oldCardEl = document.getElementById(`card-${idx}`);
+                    if (oldCardEl) {
+                        oldCardEl.classList.remove('flipped');
+                        const oldFrontEl = oldCardEl.querySelector('.card-front');
+                        if (oldFrontEl) oldFrontEl.classList.remove('reveal-glow');
+                    }
+                }
+            });
+
+            // If facedown, flip to reveal it strictly in place (no translation, no shifting)
+            if (!deck[index].revealed) {
+                deck[index].revealed = true;
+                
+                playSound('flip');
+                setTimeout(() => {
+                    playSound('reveal');
+                }, 150);
+
+                const cardEl = document.getElementById(`card-${index}`);
+                if (cardEl) {
+                    cardEl.classList.add('flipped');
+                    const frontEl = cardEl.querySelector('.card-front');
+                    if (frontEl) frontEl.classList.add('reveal-glow');
+                }
+
+                // Update status info
+                document.getElementById('game-status').innerText = `You picked ${deck[index].id} - ${deck[index].platform}!`;
+                document.getElementById('game-subtitle').innerText = "Inspect the full parameters right on the sidebar inspector panel.";
+                
+                showToast(`Revealed: ${deck[index].id} (${deck[index].platform})`, "🔎");
+            }
+
+            // Populate the sticky inspector details panel instantly (outside the card)
+            updateInspectorPanel(index);
+        }
+
+        // Populate side metrics inspector panel
+        function updateInspectorPanel(index) {
+            selectedChallengeIndex = index;
+            const data = deck[index];
+
+            // Toggle element visibilities
+            document.getElementById('inspector-placeholder').classList.add('hidden');
+            document.getElementById('inspector-details').classList.remove('hidden');
+
+            // Render text nodes
+            document.getElementById('val-card-id').innerText = `Challenge Card ${data.id.replace('CC', '')}`;
+            document.getElementById('val-platform').innerText = data.platform;
+            document.getElementById('val-target').innerText = data.targetUser;
+            document.getElementById('val-scenario').innerText = data.scenario;
+            document.getElementById('val-challenge').innerText = data.challenge;
+            document.getElementById('val-deliverables').innerText = data.deliverables;
+            document.getElementById('val-emoji').innerText = getPlatformEmoji(data.platform);
+
+            // Populate aspects checklist
+            const consContainer = document.getElementById('val-considerations');
+            consContainer.innerHTML = '';
+            data.considerations.forEach(item => {
+                const badge = document.createElement('div');
+                badge.className = "flex items-center gap-2 bg-[#05070f] border border-slate-800/80 px-3.5 py-1.5 rounded-lg text-[11px] text-slate-300";
+                badge.innerHTML = `
+                    <span class="text-indigo-500 font-bold">✔</span>
+                    <span>${item}</span>
+                `;
+                consContainer.appendChild(badge);
+            });
+        }
+
+        // Realistic Multi-Stage Riffle / Overlap Shuffle Animation
+        function triggerShuffle() {
+            if (isShuffling) return;
+            isShuffling = true;
+
+            const statusText = document.getElementById('game-status');
+            const subtitleText = document.getElementById('game-subtitle');
+            
+            statusText.innerText = "Gathering deck to center stack...";
+            subtitleText.innerText = "Preparing professional riffle weave shuffle...";
+
+            // Clear details selection state
+            selectedChallengeIndex = null;
+            document.getElementById('inspector-details').classList.add('hidden');
+            document.getElementById('inspector-placeholder').classList.remove('hidden');
+
+            // 1. Turn all cards face down instantly
+            const elements = Array.from(document.querySelectorAll('.card-container'));
+            elements.forEach(el => {
+                el.classList.remove('flipped');
+                el.style.zIndex = '10';
+            });
+            deck.forEach(card => card.revealed = false);
+            playSound('flip');
+
+            // Add 'shuffling' class to grid and body to temporarily bypass lock transforms
+            const grid = document.getElementById('cards-grid');
+            grid.classList.add('shuffling');
+            document.body.classList.add('is-shuffling');
+
+            const gridRect = grid.getBoundingClientRect();
+            const centerX = gridRect.width / 2;
+            const centerY = gridRect.height / 2;
+
+            // Calculate exact translation offsets for each card to center, left and right piles
+            const positions = elements.map((el, i) => {
+                const elRect = el.getBoundingClientRect();
+                const x = (elRect.left + elRect.width / 2) - gridRect.left;
+                const y = (elRect.top + elRect.height / 2) - gridRect.top;
+                
+                // Centered pile vector
+                const tx = centerX - x;
+                const ty = centerY - y;
+                
+                // Left pile vector
+                const lx = (centerX - 90) - x;
+                const ly = centerY - y;
+                
+                // Right pile vector
+                const rx = (centerX + 90) - x;
+                const ry = centerY - y;
+
+                return { el, tx, ty, lx, ly, rx, ry, index: i };
+            });
+
+            // ==========================================
+            // STAGE 1: Gather into one stack (0ms - 500ms)
+            // ==========================================
+            setTimeout(() => {
+                positions.forEach((pos, i) => {
+                    pos.el.style.transition = 'transform 0.4s cubic-bezier(0.25, 1, 0.5, 1)';
+                    // Micro-offsets for a realistic hand-stacked look
+                    const rx = (Math.random() * 6) - 3;
+                    const ry = (Math.random() * 6) - 3;
+                    const rRot = (Math.random() * 4) - 2;
+                    pos.el.style.transform = `translate3d(${pos.tx + rx}px, ${pos.ty + ry}px, 0) rotate(${rRot}deg)`;
+                    pos.el.style.zIndex = i;
+                });
+                playSound('shuffle');
+            }, 100);
+
+            // ==========================================
+            // STAGE 2: Split into Left and Right piles (600ms - 1100ms)
+            // ==========================================
+            setTimeout(() => {
+                statusText.innerText = "Splitting deck into left and right halves...";
+                positions.forEach((pos, i) => {
+                    pos.el.style.transition = 'transform 0.35s cubic-bezier(0.25, 1, 0.5, 1)';
+                    
+                    const rx = (Math.random() * 4) - 2;
+                    const ry = (Math.random() * 4) - 2;
+                    const rRot = (Math.random() * 6) - 3;
+
+                    if (i < positions.length / 2) {
+                        // Left Pile
+                        pos.el.style.transform = `translate3d(${pos.lx + rx}px, ${pos.ly + ry}px, 0) rotate(${rRot}deg)`;
+                        pos.el.style.zIndex = i;
+                    } else {
+                        // Right Pile
+                        pos.el.style.transform = `translate3d(${pos.rx + rx}px, ${pos.ry + ry}px, 0) rotate(${rRot}deg)`;
+                        pos.el.style.zIndex = i - Math.floor(positions.length/2);
+                    }
+                });
+                playSound('shuffle');
+            }, 600);
+
+            // ==========================================
+            // STAGE 3: Interweave together sequentially back to center (1100ms onwards)
+            // ==========================================
+            setTimeout(() => {
+                statusText.innerText = "Riffling & interweaving cards back together...";
+                
+                // Arrange cards to alternate: Left card, Right card, Left card...
+                const half = Math.floor(positions.length / 2);
+                const weaveOrder = [];
+                for (let k = 0; k < half; k++) {
+                    weaveOrder.push(positions[k]); // Left pile
+                    if (k + half < positions.length) {
+                        weaveOrder.push(positions[k + half]); // Right pile
+                    }
+                }
+                if (positions.length % 2 !== 0 && positions.length > half * 2) {
+                    weaveOrder.push(positions[positions.length - 1]);
+                }
+
+                // Staggered drop animation loop
+                weaveOrder.forEach((pos, idx) => {
+                    const staggerDelay = idx * 60; // 60ms delay per card release
+                    setTimeout(() => {
+                        pos.el.style.transition = 'transform 0.25s cubic-bezier(0.25, 1, 0.5, 1)';
+                        
+                        const rx = (Math.random() * 6) - 3;
+                        const ry = (Math.random() * 6) - 3;
+                        const rRot = (Math.random() * 4) - 2;
+                        
+                        pos.el.style.transform = `translate3d(${pos.tx + rx}px, ${pos.ty + ry}px, 0) rotate(${rRot}deg)`;
+                        // Lay each subsequent card sequentially on top (increasing z-index)
+                        pos.el.style.zIndex = 100 + idx;
+                        
+                        playSound('shuffle');
+                    }, staggerDelay);
+                });
+
+                // ==========================================
+                // STAGE 4: Spread out to original locations
+                // ==========================================
+                const totalWeaveDuration = weaveOrder.length * 60 + 250;
+                setTimeout(() => {
+                    statusText.innerText = "Spreading cards back to original positions...";
+                    
+                    // Rearrange data indices in background now
+                    fisherYatesShuffle(deck);
+
+                    positions.forEach((pos) => {
+                        pos.el.style.transition = 'transform 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.2)';
+                        pos.el.style.transform = `translate3d(0, 0, 0) rotate(0deg)`;
+                        pos.el.style.zIndex = '10';
+                    });
+
+                    // Rebuild active template and restore interactiveness
+                    setTimeout(() => {
+                        // Remove shuffling locks so transforms are locked back to none
+                        grid.classList.remove('shuffling');
+                        document.body.classList.remove('is-shuffling');
+
+                        renderGrid();
+                        isShuffling = false;
+
+                        statusText.innerText = "Symmetric Deck Shuffled!";
+                        subtitleText.innerText = "The positions are now completely randomized. Tap any card to pick!";
+                        showToast("Symmetric deck shuffled!", "🃏");
+                    }, 450);
+
+                }, totalWeaveDuration);
+
+            }, 1150);
+        }
+
+        // Classic Fisher-Yates array shuffling
+        function fisherYatesShuffle(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+        }
+
+        // Copy detailed text to Clipboard
+        function copyChallengeToClipboard() {
+            if (selectedChallengeIndex === null) return;
+            const data = deck[selectedChallengeIndex];
+            
+            const textToCopy = `[${data.id}] Platform: ${data.platform}
+Target User: ${data.targetUser}
+
+Scenario:
+${data.scenario}
+
+The Challenge:
+${data.challenge}
+
+Considerations:
+${data.considerations.map(c => `- ${c}`).join('\n')}
+
+Deliverables:
+${data.deliverables}`;
+
+            // Create temporary textarea fallback to prevent browser restriction blocks
+            const textarea = document.createElement('textarea');
+            textarea.value = textToCopy;
+            textarea.style.position = 'fixed';
+            document.body.appendChild(textarea);
+            textarea.select();
+            
+            try {
+                document.execCommand('copy');
+                showToast("Challenge copied to clipboard!", "📋");
+            } catch (err) {
+                showToast("Failed to copy", "❌");
+            }
+            
+            document.body.removeChild(textarea);
+        }
+    </script>
+</body>
+</html>
